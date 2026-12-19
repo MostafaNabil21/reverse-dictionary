@@ -2,7 +2,7 @@
 import faiss
 from sentence_transformers import SentenceTransformer
 
-# 1) "قاعدة بيانات" صغيرة: كلمة + تعريفها
+# 1)  A small "dataset": a word and its definition
 docs = [
     "empathy: the ability to understand and share another person's feelings",
     "compassion: sympathetic concern for the suffering of others",
@@ -21,7 +21,7 @@ print(doc_vectors.shape)  # (6, 384)
 index = faiss.IndexFlatIP(doc_vectors.shape[1])  # IP = inner product
 index.add(doc_vectors)
 
-# 4) البحث
+# 4) Search
 query = "how to bake bread"
 q_vec = model.encode([query], normalize_embeddings=True)
 scores, ids = index.search(q_vec, 3)

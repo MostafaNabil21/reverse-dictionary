@@ -1,7 +1,7 @@
 import wn
 import json
 
-wn.download("oewn:2024")
+wn.download("oewn:2024") # Does nothing if the data is already downloaded
 en = wn.Wordnet("oewn:2024")
 
 docs = []
@@ -22,7 +22,7 @@ for ss in en.synsets():
         "lemmas": lemmas,
         "definition": definition,
         "examples": examples,
-        "text": text,   # ده اللي هيتحوّل لـ embedding
+        "text": text,               # this is the text that gets embedded
     })
 
 print("Number of documents:", len(docs))
@@ -30,7 +30,7 @@ print("Number of documents:", len(docs))
 with open("docs.json", "w", encoding="utf-8") as f:
     json.dump(docs, f, ensure_ascii=False)
 
-# اطبع 3 أمثلة للمراجعة
+# Print a few documents for a quick sanity check 
 for d in docs[:3]:
     print(d["text"])
 for d in docs:
