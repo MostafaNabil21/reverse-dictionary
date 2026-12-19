@@ -1,0 +1,7 @@
+.env
+.venv/
+__pycache__/
+wordnet.faiss
+docs.json
+llm_cache.json
+eval_results.json
