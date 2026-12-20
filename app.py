@@ -63,6 +63,11 @@ if st.button("Find my word →", type="primary"):
             if i == 0 and result["llm_used"]:
                 st.markdown(":green[Best match]")
             st.caption(f"part of speech: {m['pos']}")
+            if m.get("category") in ("slang", "loanword"):
+                st.caption(
+                    f"{m['category']} · source: {m.get('source', 'dictionary')} · "
+                    f"language: {m.get('language', 'English')}"
+                )
             if m.get("confidence") == "medium":
                 st.caption("Close, but not an exact fit")
             st.write(m["definition"])

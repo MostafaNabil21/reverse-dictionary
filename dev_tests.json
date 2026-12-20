@@ -20,5 +20,9 @@
   {"query":"when you walk into a room and completely forget why you went there","answers":["senior moment"]},
   {"query":"a person who is always sure they are right and refuses to listen to others","answers":["know-it-all","know-all","dogmatist"]},
   {"query":"getting more and more money doesn't make you any happier after a certain point","answers":["law of diminishing returns"]},
-  {"query":"a place that feels sad but in a nice, comforting way","answers":["bittersweet","wistful"]}
+  {"query":"a place that feels sad but in a nice, comforting way","answers":["bittersweet","wistful"]},
+  {"query":"informal slang for charm or skill at attracting a romantic partner","answers":["rizz"]},
+  {"query":"to suddenly stop contacting someone without giving an explanation","answers":["ghost"]},
+  {"query":"pleasure at seeing someone else suffer a setback","answers":["schadenfreude"]},
+  {"query":"being irritable because you have not eaten","answers":["hangry"]}
 ]

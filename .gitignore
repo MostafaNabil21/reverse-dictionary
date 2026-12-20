@@ -6,6 +6,5 @@ wordnet-*.faiss
 docs.json
 index_metadata.json
 docs-*.json
-extra_entries.json
 llm_cache.json
 eval_results.json

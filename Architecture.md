@@ -33,8 +33,8 @@ ONLINE (every query)
                         + guessed words                              (LLM call 1)
      │
      ▼
-  search.py: embed every phrasing ──> FAISS ──> best score per meaning   (local)
-             + exact lookup of the guessed words in the dictionary
+  search.py: semantic FAISS + BM25 lexical retrieval ──> reciprocal-rank fusion
+             + exact lookup of guessed words in the dictionary
      │
      ▼
   up to 30 candidate dictionary entries
@@ -51,10 +51,10 @@ ONLINE (every query)
 
 | File | Responsibility |
 | --- | --- |
-| `scripts/build_docs.py` | Loads Open English WordNet 2026 by default and turns every synset into one document. Optional supplemental entries retain source, version, and license metadata. |
+| `scripts/build_docs.py` | Loads Open English WordNet 2026 by default and turns every synset into one document. It also loads curated slang and borrowed-word entries with provenance metadata. |
 | `scripts/build_index.py` | Embeds documents with the configured `EMBEDDING_MODEL` and stores them in a FAISS `IndexFlatIP`. |
 | `scripts/compare_embeddings.py` | Compares three embedding models on development descriptions using top-1, top-5, and top-30 retrieval. |
-| `search.py` | Loads the index and model once. `search` for one query, `search_many` to merge several phrasings, `lookup_words` for exact dictionary lookups. |
+| `search.py` | Loads the index, embedding model, and lexical postings once. Fuses semantic and BM25 rankings across phrasings; supports exact dictionary lookup. |
 | `llm.py` | All Gemini calls: `rewrite_query` and `rerank_and_explain`. Parses and validates the JSON, caches answers, retries, handles quota. |
 | `rag.py` | The entry point `find_words(query)`: validation, retrieval (with rewriting and its fallback), generation, and the fallback path. |
 | `app.py` | Streamlit interface. Contains no retrieval or LLM logic. |
@@ -80,6 +80,14 @@ meanings.
 **Exact search instead of an approximate index.** With about 120,000 vectors,
 comparing the query against all of them is fast enough. An approximate index
 (IVF, HNSW) would add complexity and a small accuracy loss for no real gain.
+
+**Hybrid retrieval before reranking.** Semantic similarity can find paraphrases,
+while lexical ranking can rescue candidates that share distinctive words or
+phrases with the description. The system retrieves a pool from both FAISS and
+BM25, then combines their ranks with reciprocal rank fusion across the original
+and rewritten phrasings. The LLM still chooses among the fused candidate list.
+This improvement has not yet been evaluated; `eval.py` now includes four slang
+and borrowed-word descriptions in the development set for measurement.
 
 **Retrieve 30, show 5.** The right word is often retrieved but buried, so the
 LLM sees 30 candidates and picks the best few.
@@ -152,9 +160,11 @@ These behaviors came from real errors seen during development.
 
 ## 6. Evaluation
 
-`eval.py` runs 22 descriptions of known words (some with several accepted
-answers) and 5 descriptions of words that are not in the dictionary, and reports
-each stage separately.
+The historical table below is from the original 22 positive descriptions and
+5 negative descriptions, before BM25 hybrid retrieval was added. `eval.py` now
+also includes four slang and borrowed-word cases, for 26 positive development
+descriptions. Run it again to measure the current hybrid pipeline. The separate
+30-case `hard_tests.json` set is available for a final held-out report.
 
 | Stage | Correct word first | In top 5 | In top 30 |
 | --- | --- | --- | --- |
@@ -173,9 +183,8 @@ How to read these numbers:
   rejection set was also used while tuning. A perfect score on a set used for
   tuning does not mean the app is perfect.
 - The test set is small and leans toward dictionary wording.
-- `eval.py` can also read a `hard_tests.json` file of descriptions written after
-  all tuning is finished, and reports it separately as the honest number. That
-  file has not been written yet, so real-world accuracy is unknown.
+- `eval.py` reads `hard_tests.json` first and reports it separately. These cases
+  are newly authored and must not be used for prompt or model tuning.
 
 ## 7. Testing
 

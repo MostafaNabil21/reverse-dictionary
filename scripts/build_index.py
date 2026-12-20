@@ -4,6 +4,9 @@ import numpy as np
 import faiss
 from sentence_transformers import SentenceTransformer
 import os
+from dotenv import load_dotenv
+
+load_dotenv()
 
 MODEL_NAME = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
 INDEX_FILE = os.getenv("FAISS_INDEX_FILE", "wordnet.faiss")

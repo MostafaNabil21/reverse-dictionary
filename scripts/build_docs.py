@@ -1,10 +1,13 @@
 import os
 import wn
 import json
+from dotenv import load_dotenv
+
+load_dotenv()
 
 WORDNET_VERSION = os.getenv("WORDNET_VERSION", "2026")
 WORDNET_SPEC = f"oewn:{WORDNET_VERSION}"
-EXTRA_ENTRIES_FILE = os.getenv("EXTRA_ENTRIES_FILE", "extra_entries.json")
+EXTRA_ENTRIES_FILE = os.getenv("EXTRA_ENTRIES_FILE", "lexical_additions.json")
 wn.download(WORDNET_SPEC) # Does nothing if the data is already downloaded
 en = wn.Wordnet(WORDNET_SPEC)
 
@@ -38,7 +41,7 @@ if os.path.exists(EXTRA_ENTRIES_FILE):
     with open(EXTRA_ENTRIES_FILE, encoding="utf-8") as f:
         extras = json.load(f)
     for d in extras:
-        required = ("id", "lemmas", "pos", "definition", "source", "license")
+        required = ("id", "lemmas", "pos", "definition", "source", "source_version", "license")
         if not all(d.get(k) for k in required):
             raise ValueError(f"Supplemental entries must include {required}: {d}")
         d.setdefault("examples", [])

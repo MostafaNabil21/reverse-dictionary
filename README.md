@@ -40,7 +40,7 @@ user description
  guessed words                                              (1 API call)
       │
       ▼
- embeddings (all-MiniLM-L6-v2, local) + FAISS search over WordNet synsets,
+ hybrid semantic + BM25 lexical retrieval over WordNet and curated entries,
  using the original text and every rewritten phrasing
  + exact dictionary lookup of the guessed words
       │
@@ -61,10 +61,10 @@ user description
 2. **Embeddings.** Every document becomes a vector. The default MiniLM model creates
    384-number vectors; other configured models can use different dimensions. Texts with similar
    meaning get similar vectors, even when they share no words.
-3. **Retrieval.** The description is embedded the same way, together with its
-   rewritten versions, and FAISS returns the nearest meanings. Each meaning keeps
-   its best score across the phrasings. The words the LLM guessed are looked up in
-   the dictionary and added, but only as candidates.
+3. **Retrieval.** Dense FAISS similarity finds meanings with related wording;
+   BM25 finds entries sharing useful terms. Reciprocal rank fusion combines both
+   rankings for the original and rewritten descriptions. Guessed words are looked
+   up in the dictionary and added, but only as candidates.
 4. **Generation.** Gemini receives the original description and the numbered
    candidates, and returns the ids of the best matches with explanations. The
    code maps ids back to real entries and discards invalid or low-confidence ones.
@@ -73,7 +73,8 @@ For the reasoning behind each decision, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Results
 
-Measured with `eval.py` on 22 hand-written descriptions of known words (some with
+Historical baseline, measured before hybrid retrieval was added, using `eval.py`
+on 22 hand-written descriptions of known words (some with
 several accepted answers) and 5 descriptions of words that are not in the
 dictionary. **This is a development set**: I used it while tuning the prompt and
 the retrieval, so these numbers are optimistic. They should not be read as the
@@ -196,9 +197,13 @@ Set these in `.env`:
 | `WORDNET_VERSION` | Open English WordNet release used by `scripts/build_docs.py` (default `2026`). |
 | `EMBEDDING_MODEL` | Sentence Transformers model used both when building and loading the index. Rebuild the index after changing it. |
 | `FAISS_INDEX_FILE` | Index filename, useful for keeping model comparisons side by side. |
-| `EXTRA_ENTRIES_FILE` | Optional supplemental entries JSON file (default `extra_entries.json`). |
+| `EXTRA_ENTRIES_FILE` | Supplemental entries JSON file (default `lexical_additions.json`). |
 
-To add supplemental dictionary senses, create `extra_entries.json` using
+The bundled [`lexical_additions.json`](lexical_additions.json) adds curated slang
+and borrowed-word senses. These definitions were written for WordFinder and are
+marked CC BY 4.0; entries record source, source version, language, category, and
+register. The [CC BY 4.0 license](https://creativecommons.org/licenses/by/4.0/)
+applies to this curated file. To add further supplemental senses, create an entries file using
 [`extra_entries.example.json`](extra_entries.example.json) as the schema. Each
 entry must keep its source, source version, and license. Check the source's reuse
 terms before distributing a combined dataset. Then rebuild `docs.json` and the
@@ -218,8 +223,10 @@ dropping invalid and low-confidence matches, the five-result cap, malformed JSON
 the cache, query rewriting and its fallbacks, candidate merging, and the fallback
 to plain results when the LLM fails.
 
-`hard_tests.json` is a newly authored 30-description held-out set. Keep it out of
-prompt and model tuning; once used for tuning, it is a development set. Run
+`dev_tests.json` contains the 22 original descriptions plus four slang and
+borrowed-word cases. `hard_tests.json` is a newly authored 30-description
+held-out set. Keep it out of prompt and model tuning; once used for tuning, it
+is a development set. Run
 `python scripts/compare_embeddings.py` to compare retrieval models on the
 development set, reporting top-1, top-5, and top-30 separately. The comparison
 rebuilds vectors in memory and can take several minutes per model. To use a different model in
@@ -254,7 +261,9 @@ repeated run does not spend quota on tests that already finished.
   The free Gemini tier has a small daily limit (20 requests per day per model when
   this project was built; check Google's current limits), which matters for any
   public deployment.
-- **Ranking before the LLM is weak**, so the final quality depends on the LLM step.
+- **Hybrid candidate retrieval.** Dense semantic search is fused with BM25 lexical
+  retrieval before the LLM sees candidates. The earlier measured baseline used
+  semantic retrieval only; the hybrid change has not yet been measured.
 
 ## Roadmap
 

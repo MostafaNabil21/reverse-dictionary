@@ -1,8 +1,13 @@
 import json
+import math
 import os
+import re
+from dotenv import load_dotenv
 
 import faiss
 from sentence_transformers import SentenceTransformer
+
+load_dotenv()
 
 MODEL_NAME = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
 INDEX_FILE = os.getenv("FAISS_INDEX_FILE", "wordnet.faiss")
@@ -21,9 +26,36 @@ if index.d != model.get_sentence_embedding_dimension():
 
 # Lowercase word -> positions of the synsets containing it (for exact word lookups)
 _lemma_index: dict[str, list[int]] = {}
+_postings: dict[str, list[tuple[int, int]]] = {}
+_doc_lengths: list[int] = []
 for _i, _doc in enumerate(docs):
     for _lemma in _doc["lemmas"]:
         _lemma_index.setdefault(_lemma.lower(), []).append(_i)
+    _tokens = re.findall(r"[\w]+", _doc["text"].casefold().replace("_", " "))
+    _doc_lengths.append(len(_tokens))
+    _counts: dict[str, int] = {}
+    for _token in _tokens:
+        _counts[_token] = _counts.get(_token, 0) + 1
+    for _token, _count in _counts.items():
+        _postings.setdefault(_token, []).append((_i, _count))
+_avg_doc_length = sum(_doc_lengths) / max(1, len(_doc_lengths))
+
+
+def _lexical_search(query: str, limit: int) -> list[tuple[int, float]]:
+    """BM25 ranking over definitions, examples, and lemmas."""
+    tokens = set(re.findall(r"[\w]+", query.casefold().replace("_", " ")))
+    scores: dict[int, float] = {}
+    n_docs = len(docs)
+    k1, b = 1.5, 0.75
+    for token in tokens:
+        posting = _postings.get(token, [])
+        if not posting:
+            continue
+        idf = math.log(1 + (n_docs - len(posting) + 0.5) / (len(posting) + 0.5))
+        for doc_id, tf in posting:
+            norm = tf + k1 * (1 - b + b * _doc_lengths[doc_id] / max(_avg_doc_length, 1))
+            scores[doc_id] = scores.get(doc_id, 0.0) + idf * tf * (k1 + 1) / norm
+    return sorted(scores.items(), key=lambda item: item[1], reverse=True)[:limit]
 
 
 def _to_result(score: float, i: int) -> dict:
@@ -35,33 +67,47 @@ def _to_result(score: float, i: int) -> dict:
         "lemmas": doc["lemmas"],
         "definition": doc["definition"],
         "examples": doc["examples"],
+        "source": doc.get("source", "Open English WordNet"),
+        "source_version": doc.get("source_version", ""),
+        "language": doc.get("language", "English"),
+        "category": doc.get("category", "dictionary"),
+        "register": doc.get("register", "standard"),
     }
 
 
 def search(query: str, top_k: int = 5) -> list[dict]:
     """Return the top_k synsets whose meaning is closest to the query."""
-    q_vec = model.encode([query], normalize_embeddings=True)
-    scores, ids = index.search(q_vec, top_k)
-    return [_to_result(s, int(i)) for s, i in zip(scores[0], ids[0]) if i >= 0]
+    return search_many([query], top_k=top_k)
 
 
 def search_many(queries: list[str], top_k: int = 30) -> list[dict]:
     """Search with several phrasings of the same idea.
 
-    Each synset keeps its best score across the phrasings, then the top_k are returned.
+    Dense semantic and BM25 lexical ranks are fused with reciprocal rank fusion.
+    This lets exact terminology help without losing meaning-based matches.
     """
+    if not queries or top_k <= 0:
+        return []
     q_vecs = model.encode(queries, normalize_embeddings=True)
-    scores, ids = index.search(q_vecs, top_k)
+    pool_size = min(index.ntotal, max(60, top_k * 2))
+    scores, ids = index.search(q_vecs, pool_size)
 
-    best: dict[int, float] = {}
-    for row_scores, row_ids in zip(scores, ids):
-        for score, i in zip(row_scores, row_ids):
-            i = int(i)
-            if i >= 0 and (i not in best or score > best[i]):
-                best[i] = float(score)
+    fused: dict[int, float] = {}
+    semantic_scores: dict[int, float] = {}
+    rrf_k = 60
+    for query, row_scores, row_ids in zip(queries, scores, ids):
+        for rank, (score, raw_id) in enumerate(zip(row_scores, row_ids), start=1):
+            doc_id = int(raw_id)
+            if doc_id < 0:
+                continue
+            fused[doc_id] = fused.get(doc_id, 0.0) + 1.0 / (rrf_k + rank)
+            semantic_scores[doc_id] = max(semantic_scores.get(doc_id, -1.0), float(score))
 
-    ranked = sorted(best.items(), key=lambda kv: kv[1], reverse=True)[:top_k]
-    return [_to_result(score, i) for i, score in ranked]
+        for rank, (doc_id, _) in enumerate(_lexical_search(query, pool_size), start=1):
+            fused[doc_id] = fused.get(doc_id, 0.0) + 0.7 / (rrf_k + rank)
+
+    ranked = sorted(fused, key=lambda i: (fused[i], semantic_scores.get(i, -1.0)), reverse=True)[:top_k]
+    return [_to_result(semantic_scores.get(i, 0.0), i) for i in ranked]
 
 
 def lookup_words(words: list[str], query: str, per_word: int = 3) -> list[dict]:

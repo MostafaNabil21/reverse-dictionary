@@ -37,6 +37,10 @@ DEV_TESTS = [
     ("getting more and more money doesn't make you any happier after a certain point",
      {"law of diminishing returns"}),
     ("a place that feels sad but in a nice, comforting way", {"bittersweet", "wistful"}),
+    ("informal slang for charm or skill at attracting a romantic partner", {"rizz"}),
+    ("to suddenly stop contacting someone without giving an explanation", {"ghost"}),
+    ("pleasure at seeing someone else suffer a setback", {"schadenfreude"}),
+    ("being irritable because you have not eaten", {"hangry"}),
 ]
 
 # Descriptions of words that are NOT in the dictionary. The correct behavior is
