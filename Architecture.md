@@ -77,7 +77,7 @@ an example gives the embedding model more to work with.
 inner product equals cosine similarity, so `IndexFlatIP` ranks by angle between
 meanings.
 
-**Exact search instead of an approximate index.** With about 120,000 vectors,
+**Exact search instead of an approximate index.** With about 108,000 vectors,
 comparing the query against all of them is fast enough. An approximate index
 (IVF, HNSW) would add complexity and a small accuracy loss for no real gain.
 
@@ -94,8 +94,8 @@ LLM sees 30 candidates and picks the best few.
 
 **Why an LLM reranks.** The small embedding model is distracted by shared
 phrasing (for example the word "feeling") more than by the underlying idea. In
-the evaluation, plain search put the right word first in about 4 of 10 cases and
-the LLM step made it first in all 22 development cases.
+the original development set, dense-only search put the right word first in 9
+of 22 cases. That historical score predates BM25 fusion and the expanded data.
 
 **Query rewriting, and what it does not do.** Descriptions written in a user's
 own words can miss the right entry entirely. Two failures found by hand showed
@@ -107,10 +107,9 @@ happiness, sad) rather than the abstract relation between them. Before
 retrieval, the LLM restates the description in dictionary style, writes one to
 three definitions, and guesses up to five words. Every phrasing is searched, each
 meaning keeps its best score, and the guessed words are looked up in the
-dictionary. In the evaluation this raised the share of tests where the right word
-is among the 30 candidates from 20/22 to 22/22, but it did not improve the
-ordering: it moved the right word up in 7 cases and down in 7, and the LLM
-reranker does the ordering. Because rewriting can push the right word down
+dictionary. In the original dense-only evaluation this raised top-30 recall
+from 20/22 to 22/22, but did not improve ordering overall: it moved the right
+word up in 7 cases and down in 7, and the LLM reranker did the ordering. Because rewriting can push the right word down
 (one description went from 2nd to 16th), the reranker sees a wide window of 30
 candidates. It also costs one extra LLM call per search,
 so it can be turned off with `USE_QUERY_REWRITE=0`.
@@ -160,19 +159,18 @@ These behaviors came from real errors seen during development.
 
 ## 6. Evaluation
 
-The historical table below is from the original 22 positive descriptions and
-5 negative descriptions, before BM25 hybrid retrieval was added. `eval.py` now
-also includes four slang and borrowed-word cases, for 26 positive development
-descriptions. Run it again to measure the current hybrid pipeline. The separate
-30-case `hard_tests.json` set is available for a final held-out report.
+Current measurements (December 20, 2026) use OEWN 2026 plus the 25 curated
+entries, MiniLM, and hybrid semantic/BM25 retrieval. The development set has 26
+known-word cases and five negative cases. The separate 30-case held-out set has
+not been run.
 
 | Stage | Correct word first | In top 5 | In top 30 |
 | --- | --- | --- | --- |
-| Plain semantic search | 9/22 (41%) | 17/22 (77%) | 20/22 (91%) |
-| + query rewriting | 8/22 (36%) | 17/22 (77%) | 22/22 (100%) |
-| + LLM reranking (final) | 22/22 (100%) | 22/22 (100%) | n/a |
+| Hybrid retrieval, original query | 17/26 (65%) | 20/26 (77%) | 23/26 (88%) |
+| Query rewriting + hybrid retrieval | 15/26 (58%) | 22/26 (85%) | 25/26 (96%) |
+| Gemini reranking | 23/26 (88%) | 24/26 (92%) | n/a |
 
-Words not in the dictionary were correctly rejected in 5/5 cases.
+Negative descriptions were correctly rejected in 4/5 cases.
 
 How to read these numbers:
 

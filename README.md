@@ -57,7 +57,7 @@ user description
 
 1. **Knowledge base.** Open English WordNet 2026 by default. Each synset (one *meaning*)
    becomes one text document: its words, its definition, and its first example.
-   Supplemental entries can be loaded from `extra_entries.json` with provenance metadata.
+   Supplemental entries can be loaded from `lexical_additions.json` with provenance metadata.
 2. **Embeddings.** Every document becomes a vector. The default MiniLM model creates
    384-number vectors; other configured models can use different dimensions. Texts with similar
    meaning get similar vectors, even when they share no words.
@@ -73,46 +73,27 @@ For the reasoning behind each decision, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Results
 
-Historical baseline, measured before hybrid retrieval was added, using `eval.py`
-on 22 hand-written descriptions of known words (some with
-several accepted answers) and 5 descriptions of words that are not in the
-dictionary. **This is a development set**: I used it while tuning the prompt and
-the retrieval, so these numbers are optimistic. They should not be read as the
-app's accuracy for real users.
+Current measurements from `eval.py` (December 20, 2026), using OEWN 2026 plus the
+25 curated entries, the MiniLM embedding model, and hybrid semantic/BM25
+retrieval. The development set has 26 known-word descriptions; five negative
+descriptions check rejection.
 
 | Stage | Correct word first | In top 5 | In top 30 |
 | --- | --- | --- | --- |
-| Plain semantic search | 9/22 (41%) | 17/22 (77%) | 20/22 (91%) |
-| + query rewriting | 8/22 (36%) | 17/22 (77%) | **22/22 (100%)** |
-| + LLM reranking (final) | **22/22 (100%)** | **22/22 (100%)** | n/a |
+| Hybrid retrieval, original query | 17/26 (65%) | 20/26 (77%) | 23/26 (88%) |
+| Query rewriting + hybrid retrieval | 15/26 (58%) | 22/26 (85%) | 25/26 (96%) |
+| Gemini reranking | 23/26 (88%) | 24/26 (92%) | n/a |
 
-Words that are not in the dictionary were correctly rejected in 5/5 cases.
-
-What the numbers show:
-
-- **The LLM does the ranking.** Plain search puts the right word first in about
-  four cases out of ten. After the LLM step it was first in all 22 development
-  cases.
-- **Query rewriting widens the candidate pool but does not improve the ordering.**
-  Compared description by description, it moved the right word up in 7 cases,
-  down in 7, and left it unchanged in 8. It rescued two descriptions that plain
-  search never retrieved ("more money, not happier" and "a place that feels sad
-  in a comforting way"), which are the two that motivated the feature, and it
-  lifted three that were buried deep (13th, 23rd and 30th). But it can also push
-  the right word down: "careful with money and spending as little as possible"
-  went from 2nd to 16th. This is why the LLM sees 30 candidates.
-
-**Caveats.** These development results came from a small set used for tuning,
-and the descriptions lean toward dictionary wording. A separate 30-item
-`hard_tests.json` set has been added, but it has not yet been run. Real-world
-accuracy remains unknown.
+Negative descriptions were rejected in 4/5 cases. These are development-set
+results used during tuning, not estimates of real-world accuracy. The 30-case
+held-out set has not been run.
 
 ## Tech stack
 
 | Layer | Technology |
 | --- | --- |
 | Language | Python 3.11 |
-| Knowledge base | Open English WordNet 2026 by default, loaded with the `wn` library |
+| Knowledge base | Open English WordNet 2026 WN-LMF plus curated lexical additions |
 | Embeddings | `sentence-transformers` with `all-MiniLM-L6-v2` |
 | Vector search | FAISS (`faiss-cpu`, exact inner-product search) |
 | LLM | Google Gemini API (`google-genai`) |
@@ -175,8 +156,9 @@ python scripts/build_docs.py      # downloads WordNet, writes docs.json
 python scripts/build_index.py     # embeds every synset, writes wordnet.faiss
 ```
 
-The index build took about 7 minutes on a CPU for roughly 120,000 documents with
-MiniLM. Larger embedding models take longer and use more disk space.
+The current OEWN 2026 plus curated corpus has 107,560 documents. The MiniLM
+index took about 5.3 minutes to rebuild on this CPU. Larger embedding models
+take longer and use more disk space.
 
 **4. Run the app.**
 
@@ -214,6 +196,7 @@ needs a deliberate import and distribution plan before being bundled.
 
 ```bash
 python -m pytest -v               # 21 unit tests, about 1 second, no key needed
+python eval.py --dev-only         # current development and negative-case results
 python eval.py                    # quality metrics for each stage (calls the Gemini API)
 python scripts/check_word.py bittersweet   # is this word in the dictionary?
 ```

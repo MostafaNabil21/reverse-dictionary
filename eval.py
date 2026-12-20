@@ -58,6 +58,8 @@ NEGATIVE_TESTS = [
 # File format: [{"query": "...", "answers": ["word", "other accepted word"]}, ...]
 # ---------------------------------------------------------------------------
 HELD_OUT_FILE = "hard_tests.json"
+DEV_CASE_DELAY_SECONDS = 8  # rewriting and reranking can each make an API call
+NEGATIVE_CASE_DELAY_SECONDS = 5
 
 
 def load_held_out():
@@ -104,10 +106,10 @@ def evaluate(tests, llm_available):
             "llm_rank": llm_rank,
             "llm_ran": llm_ran,
         })
-        print(f"plain={baseline_rank!s:>4}  rewritten={new_rank!s:>4}  "
+        print(f"hybrid={baseline_rank!s:>4}  rewrite+hybrid={new_rank!s:>4}  "
               f"llm={llm_rank!s:>4}  {query[:55]}")
         if retrieval["rewrite_used"] or llm_ran:
-            time.sleep(2)  # stay under per-minute limits
+            time.sleep(DEV_CASE_DELAY_SECONDS)  # stay under per-minute limits
     return rows, llm_available
 
 
@@ -122,16 +124,16 @@ def summarize(title, rows):
     def at(key, k, subset):
         return sum(1 for r in subset if r[key] and r[key] <= k)
 
-    print(f"Plain retrieval        top-1: {pct(at('baseline_rank', 1, rows), n)}   "
+    print(f"Hybrid retrieval        top-1: {pct(at('baseline_rank', 1, rows), n)}   "
           f"top-5: {pct(at('baseline_rank', 5, rows), n)}   "
           f"top-30: {pct(at('baseline_rank', 30, rows), n)}")
 
     ran = [r for r in rows if r["rewrite_used"]]
     if ran:
         m = len(ran)
-        print(f"Same tests, plain      top-30: {pct(at('baseline_rank', 30, ran), m)}  "
+        print(f"Same tests, hybrid     top-30: {pct(at('baseline_rank', 30, ran), m)}  "
               f"(only the {m} tests where rewriting ran)")
-        print(f"With query rewriting   top-1: {pct(at('new_retrieval_rank', 1, ran), m)}   "
+        print(f"Rewrite + hybrid       top-1: {pct(at('new_retrieval_rank', 1, ran), m)}   "
               f"top-5: {pct(at('new_retrieval_rank', 5, ran), m)}   "
               f"top-30: {pct(at('new_retrieval_rank', 30, ran), m)}")
     else:
@@ -146,16 +148,17 @@ def summarize(title, rows):
 
 def main():
     held_out_only = "--held-out-only" in sys.argv
+    dev_only = "--dev-only" in sys.argv
     llm_available = True
     all_rows = {}
 
     # The held-out set goes first, so it gets the API quota before anything else
     held_out = load_held_out()
-    if held_out:
+    if held_out and not dev_only:
         print("=== HELD-OUT SET ===")
         rows, llm_available = evaluate(held_out, llm_available)
         all_rows["held_out"] = rows
-    else:
+    elif not dev_only:
         print(f"(no {HELD_OUT_FILE} found: write your own sentences there to measure generalization)")
 
     correct = tested = 0
@@ -179,7 +182,7 @@ def main():
             correct += ok
             shown = "none" if ok else ", ".join(m["lemmas"][0] for m in res["matches"][:2])
             print(f"{'OK  ' if ok else 'MISS'} {q[:55]}  -> {shown}")
-            time.sleep(2)
+            time.sleep(NEGATIVE_CASE_DELAY_SECONDS)
 
     if "held_out" in all_rows:
         summarize("HELD-OUT SET (the honest number)", all_rows["held_out"])

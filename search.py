@@ -2,6 +2,7 @@ import json
 import math
 import os
 import re
+from array import array
 from dotenv import load_dotenv
 
 import faiss
@@ -26,7 +27,7 @@ if index.d != model.get_sentence_embedding_dimension():
 
 # Lowercase word -> positions of the synsets containing it (for exact word lookups)
 _lemma_index: dict[str, list[int]] = {}
-_postings: dict[str, list[tuple[int, int]]] = {}
+_postings: dict[str, tuple[array, array]] = {}
 _doc_lengths: list[int] = []
 for _i, _doc in enumerate(docs):
     for _lemma in _doc["lemmas"]:
@@ -37,7 +38,10 @@ for _i, _doc in enumerate(docs):
     for _token in _tokens:
         _counts[_token] = _counts.get(_token, 0) + 1
     for _token, _count in _counts.items():
-        _postings.setdefault(_token, []).append((_i, _count))
+        if _token not in _postings:
+            _postings[_token] = (array("I"), array("B"))
+        _postings[_token][0].append(_i)
+        _postings[_token][1].append(min(_count, 255))
 _avg_doc_length = sum(_doc_lengths) / max(1, len(_doc_lengths))
 
 
@@ -47,12 +51,16 @@ def _lexical_search(query: str, limit: int) -> list[tuple[int, float]]:
     scores: dict[int, float] = {}
     n_docs = len(docs)
     k1, b = 1.5, 0.75
-    for token in tokens:
-        posting = _postings.get(token, [])
-        if not posting:
-            continue
-        idf = math.log(1 + (n_docs - len(posting) + 0.5) / (len(posting) + 0.5))
-        for doc_id, tf in posting:
+    # Rare terms carry more useful signal. Ignoring very common terms both
+    # reduces noise and prevents a generic word from visiting most documents.
+    useful = [(token, _postings[token]) for token in tokens if token in _postings]
+    useful = [(token, posting) for token, posting in useful
+              if len(posting[0]) <= n_docs * 0.2]
+    useful.sort(key=lambda item: len(item[1][0]))
+    for _, (doc_ids, frequencies) in useful[:12]:
+        df = len(doc_ids)
+        idf = math.log(1 + (n_docs - df + 0.5) / (df + 0.5))
+        for doc_id, tf in zip(doc_ids, frequencies):
             norm = tf + k1 * (1 - b + b * _doc_lengths[doc_id] / max(_avg_doc_length, 1))
             scores[doc_id] = scores.get(doc_id, 0.0) + idf * tf * (k1 + 1) / norm
     return sorted(scores.items(), key=lambda item: item[1], reverse=True)[:limit]
