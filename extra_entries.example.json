@@ -1,0 +1,12 @@
+[
+  {
+    "id": "wiktionary:en:example:noun:1",
+    "source": "Wiktionary",
+    "source_version": "dump date or revision",
+    "license": "CC BY-SA 4.0 / GFDL (verify each extracted field)",
+    "pos": "n",
+    "lemmas": ["example term"],
+    "definition": "A concise definition for this sense.",
+    "examples": []
+  }
+]

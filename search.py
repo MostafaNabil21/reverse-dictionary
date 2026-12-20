@@ -1,16 +1,23 @@
 import json
+import os
 
 import faiss
 from sentence_transformers import SentenceTransformer
 
-MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
+MODEL_NAME = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
+INDEX_FILE = os.getenv("FAISS_INDEX_FILE", "wordnet.faiss")
 
 # Load everything once at startup
 print("Loading data...")
 with open("docs.json", encoding="utf-8") as f:
     docs = json.load(f)
-index = faiss.read_index("wordnet.faiss")
+index = faiss.read_index(INDEX_FILE)
 model = SentenceTransformer(MODEL_NAME)
+if index.d != model.get_sentence_embedding_dimension():
+    raise ValueError(
+        f"Index dimension {index.d} does not match {MODEL_NAME} dimension "
+        f"{model.get_sentence_embedding_dimension()}; rebuild the index."
+    )
 
 # Lowercase word -> positions of the synsets containing it (for exact word lookups)
 _lemma_index: dict[str, list[int]] = {}

@@ -1,8 +1,12 @@
+import os
 import wn
 import json
 
-wn.download("oewn:2024") # Does nothing if the data is already downloaded
-en = wn.Wordnet("oewn:2024")
+WORDNET_VERSION = os.getenv("WORDNET_VERSION", "2026")
+WORDNET_SPEC = f"oewn:{WORDNET_VERSION}"
+EXTRA_ENTRIES_FILE = os.getenv("EXTRA_ENTRIES_FILE", "extra_entries.json")
+wn.download(WORDNET_SPEC) # Does nothing if the data is already downloaded
+en = wn.Wordnet(WORDNET_SPEC)
 
 docs = []
 for ss in en.synsets():
@@ -18,12 +22,29 @@ for ss in en.synsets():
 
     docs.append({
         "id": ss.id,
+        "source": "Open English WordNet",
+        "source_version": WORDNET_VERSION,
+        "license": "CC BY 4.0 (with WordNet attribution)",
         "pos": ss.pos,
         "lemmas": lemmas,
         "definition": definition,
         "examples": examples,
         "text": text,               # this is the text that gets embedded
     })
+
+# Optional supplemental dictionary entries. Keep one record per sense and retain
+# source and license fields so results can be attributed and sources audited.
+if os.path.exists(EXTRA_ENTRIES_FILE):
+    with open(EXTRA_ENTRIES_FILE, encoding="utf-8") as f:
+        extras = json.load(f)
+    for d in extras:
+        required = ("id", "lemmas", "pos", "definition", "source", "license")
+        if not all(d.get(k) for k in required):
+            raise ValueError(f"Supplemental entries must include {required}: {d}")
+        d.setdefault("examples", [])
+        d["text"] = (f"{', '.join(d['lemmas'])}: {d['definition']}" +
+                      (f". Example: {d['examples'][0]}" if d["examples"] else ""))
+        docs.append(d)
 
 print("Number of documents:", len(docs))
 

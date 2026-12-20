@@ -19,7 +19,7 @@ query only runs the online phase.
 ```
 OFFLINE (run once)
   WordNet ──> scripts/build_docs.py ──> docs.json ──> scripts/build_index.py ──> wordnet.faiss
-  (synsets)   (1 text per meaning)     (120,630       (embeddings + FAISS)      (vector index)
+  (synsets)   (1 text per meaning)     (about 120k     (embeddings + FAISS)      (vector index)
                                         documents)
 
 ONLINE (every query)
@@ -51,8 +51,9 @@ ONLINE (every query)
 
 | File | Responsibility |
 | --- | --- |
-| `scripts/build_docs.py` | Loads Open English WordNet and turns every synset into one document: `lemmas: definition. Example: ...`. Writes `docs.json`. |
-| `scripts/build_index.py` | Embeds all documents with `all-MiniLM-L6-v2` (384 dimensions, normalized) and stores them in a FAISS `IndexFlatIP`. Writes `wordnet.faiss`. |
+| `scripts/build_docs.py` | Loads Open English WordNet 2026 by default and turns every synset into one document. Optional supplemental entries retain source, version, and license metadata. |
+| `scripts/build_index.py` | Embeds documents with the configured `EMBEDDING_MODEL` and stores them in a FAISS `IndexFlatIP`. |
+| `scripts/compare_embeddings.py` | Compares three embedding models on development descriptions using top-1, top-5, and top-30 retrieval. |
 | `search.py` | Loads the index and model once. `search` for one query, `search_many` to merge several phrasings, `lookup_words` for exact dictionary lookups. |
 | `llm.py` | All Gemini calls: `rewrite_query` and `rerank_and_explain`. Parses and validates the JSON, caches answers, retries, handles quota. |
 | `rag.py` | The entry point `find_words(query)`: validation, retrieval (with rewriting and its fallback), generation, and the fallback path. |
@@ -197,17 +198,15 @@ were checked separately on a tiny index, since the stubs hide them.
   be chosen by the LLM.
 - Each search makes two LLM calls. The Gemini free tier has a small daily
   request limit, which matters for any public deployment.
-- No held-out evaluation yet.
+- The new held-out set has not yet been evaluated.
 
 ## 9. Possible improvements
 
-1. **A held-out evaluation set**, written in natural user language after all
-   tuning is done, reported separately.
-2. **Newer dictionary data.** Open English WordNet 2025 moves proper nouns into a
-   separate resource, which removes noise for this use case. Rebuild the index and
-   compare using `eval.py`.
-3. **A stronger embedding model**, compared with the current one on the same
-   evaluation set. This may reduce the need for rewriting.
+1. Keep `hard_tests.json` out of prompt and model tuning, then report it separately.
+2. Compare OEWN 2026 with the earlier release using the held-out set.
+3. Compare embedding models on development descriptions, then measure the
+   selected model once on the held-out set. This may show whether stronger
+   retrieval reduces the need for rewriting.
 4. **Non-English input**, tested explicitly.
 5. **More dictionary sources** (for example Wiktionary) for modern words and
    loanwords, stored with a `source` field and filtered for quality.

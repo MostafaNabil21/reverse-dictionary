@@ -13,7 +13,7 @@ when you know *what* you want to say but cannot remember the word for it.
 
 ## Features
 
-- **Search by meaning**, not by keyword, over 120,630 senses of Open English WordNet.
+- **Search by meaning**, not by keyword, over Open English WordNet senses (the count depends on release and supplemental entries).
 - **Query rewriting.** Real users describe things loosely or figuratively. An LLM
   first restates the description in dictionary style and guesses possible words,
   and both are used to find candidates. The app shows how it understood you.
@@ -40,7 +40,7 @@ user description
  guessed words                                              (1 API call)
       │
       ▼
- embeddings (all-MiniLM-L6-v2, local) + FAISS search over 120,630 synsets,
+ embeddings (all-MiniLM-L6-v2, local) + FAISS search over WordNet synsets,
  using the original text and every rewritten phrasing
  + exact dictionary lookup of the guessed words
       │
@@ -55,9 +55,11 @@ user description
  Streamlit UI: words, definitions, examples, reasons
 ```
 
-1. **Knowledge base.** Open English WordNet 2024. Each synset (one *meaning*)
+1. **Knowledge base.** Open English WordNet 2026 by default. Each synset (one *meaning*)
    becomes one text document: its words, its definition, and its first example.
-2. **Embeddings.** Every document becomes a 384-number vector. Texts with similar
+   Supplemental entries can be loaded from `extra_entries.json` with provenance metadata.
+2. **Embeddings.** Every document becomes a vector. The default MiniLM model creates
+   384-number vectors; other configured models can use different dimensions. Texts with similar
    meaning get similar vectors, even when they share no words.
 3. **Retrieval.** The description is embedded the same way, together with its
    rewritten versions, and FAISS returns the nearest meanings. Each meaning keeps
@@ -99,17 +101,17 @@ What the numbers show:
   the right word down: "careful with money and spending as little as possible"
   went from 2nd to 16th. This is why the LLM sees 30 candidates.
 
-**Caveats.** The test set is small, was used for tuning, and the descriptions
-lean toward dictionary wording. There is no held-out set yet, so real-world
-accuracy is unknown and likely lower. `eval.py` supports a separate
-`hard_tests.json` file for that purpose.
+**Caveats.** These development results came from a small set used for tuning,
+and the descriptions lean toward dictionary wording. A separate 30-item
+`hard_tests.json` set has been added, but it has not yet been run. Real-world
+accuracy remains unknown.
 
 ## Tech stack
 
 | Layer | Technology |
 | --- | --- |
 | Language | Python 3.11 |
-| Knowledge base | Open English WordNet 2024, loaded with the `wn` library |
+| Knowledge base | Open English WordNet 2026 by default, loaded with the `wn` library |
 | Embeddings | `sentence-transformers` with `all-MiniLM-L6-v2` |
 | Vector search | FAISS (`faiss-cpu`, exact inner-product search) |
 | LLM | Google Gemini API (`google-genai`) |
@@ -172,8 +174,8 @@ python scripts/build_docs.py      # downloads WordNet, writes docs.json
 python scripts/build_index.py     # embeds every synset, writes wordnet.faiss
 ```
 
-The index build took about 7 minutes on a CPU for 120,630 documents. The
-resulting index is about 185 MB.
+The index build took about 7 minutes on a CPU for roughly 120,000 documents with
+MiniLM. Larger embedding models take longer and use more disk space.
 
 **4. Run the app.**
 
@@ -191,6 +193,17 @@ Set these in `.env`:
 | `GEMINI_MODEL` | Primary model name. Model names change, so check AI Studio for the current ones. |
 | `GEMINI_FALLBACK_MODEL` | Optional second model, used when the first is overloaded or out of daily quota. Quotas are per model. |
 | `USE_QUERY_REWRITE` | `1` (default) enables query rewriting. `0` disables it and saves one API call per search. |
+| `WORDNET_VERSION` | Open English WordNet release used by `scripts/build_docs.py` (default `2026`). |
+| `EMBEDDING_MODEL` | Sentence Transformers model used both when building and loading the index. Rebuild the index after changing it. |
+| `FAISS_INDEX_FILE` | Index filename, useful for keeping model comparisons side by side. |
+| `EXTRA_ENTRIES_FILE` | Optional supplemental entries JSON file (default `extra_entries.json`). |
+
+To add supplemental dictionary senses, create `extra_entries.json` using
+[`extra_entries.example.json`](extra_entries.example.json) as the schema. Each
+entry must keep its source, source version, and license. Check the source's reuse
+terms before distributing a combined dataset. Then rebuild `docs.json` and the
+FAISS index. Wiktionary text has attribution and share-alike requirements, so it
+needs a deliberate import and distribution plan before being bundled.
 
 ## Tests and evaluation
 
@@ -204,6 +217,13 @@ The unit tests cover input validation, mapping LLM ids back to real entries,
 dropping invalid and low-confidence matches, the five-result cap, malformed JSON,
 the cache, query rewriting and its fallbacks, candidate merging, and the fallback
 to plain results when the LLM fails.
+
+`hard_tests.json` is a newly authored 30-description held-out set. Keep it out of
+prompt and model tuning; once used for tuning, it is a development set. Run
+`python scripts/compare_embeddings.py` to compare retrieval models on the
+development set, reporting top-1, top-5, and top-30 separately. The comparison
+rebuilds vectors in memory and can take several minutes per model. To use a different model in
+the app, set `EMBEDDING_MODEL` and rebuild the index with `scripts/build_index.py`.
 
 `eval.py` stops calling the API when the daily quota is exhausted and reports
 metrics only for the tests that ran. Answers are cached in `llm_cache.json`, so a
@@ -228,7 +248,8 @@ repeated run does not spend quota on tests that already finished.
 - **Coverage is limited to WordNet.** Modern slang and borrowed words (for
   example *people-pleaser*) are often missing, which is why the app can answer
   "no good match".
-- **No held-out evaluation.** The reported numbers come from a set used for tuning.
+- **The reported baseline uses a development set.** Held-out results have not yet
+  been measured.
 - **Cost per search.** Each search makes two LLM calls (rewriting and reranking).
   The free Gemini tier has a small daily limit (20 requests per day per model when
   this project was built; check Google's current limits), which matters for any
@@ -237,10 +258,10 @@ repeated run does not spend quota on tests that already finished.
 
 ## Roadmap
 
-- Write a held-out test set in natural user language and report it separately.
-- Upgrade to Open English WordNet 2025 (proper nouns removed) and compare with
-  `eval.py`.
-- Compare a stronger embedding model on the same evaluation set.
+- Run the new held-out set and report results separately from the development set.
+- Compare OEWN 2026 with the earlier release on held-out cases.
+- Compare embedding models on development descriptions, then report the chosen
+  model's held-out result once.
 - Test non-English descriptions.
 - Optional: additional dictionary sources for modern words and loanwords.
 
